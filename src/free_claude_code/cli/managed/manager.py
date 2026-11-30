@@ -165,7 +165,8 @@ class ManagedClaudeSessionManager:
             if session is None:
                 return False
             self._closing_sessions.add(session)
-            stopped = await session.stop()
+        stopped = await session.stop()
+        async with self._lock:
             if not stopped:
                 return False
             self._forget_session(session)
@@ -184,33 +185,34 @@ class ManagedClaudeSessionManager:
                 )
             )
             self._closing_sessions.update(all_sessions)
-            failures = 0
-            for session in all_sessions:
-                try:
-                    stopped = await session.stop()
-                except Exception as e:
-                    stopped = False
-                    if self._log_messaging_error_details:
-                        logger.error(
-                            "Error stopping session: {}: {}",
-                            type(e).__name__,
-                            e,
-                        )
-                    else:
-                        logger.error(
-                            "Error stopping session: exc_type={}",
-                            type(e).__name__,
-                        )
+        failures = 0
+        for session in all_sessions:
+            try:
+                stopped = await session.stop()
+            except Exception as e:
+                stopped = False
+                if self._log_messaging_error_details:
+                    logger.error(
+                        "Error stopping session: {}: {}",
+                        type(e).__name__,
+                        e,
+                    )
+                else:
+                    logger.error(
+                        "Error stopping session: exc_type={}",
+                        type(e).__name__,
+                    )
+            async with self._lock:
                 if stopped:
                     self._forget_session(session)
                 else:
                     failures += 1
 
-            if failures:
-                raise RuntimeError(
-                    f"Managed Claude session shutdown failures: {failures}."
-                )
-            logger.info("All sessions stopped")
+        if failures:
+            raise RuntimeError(
+                f"Managed Claude session shutdown failures: {failures}."
+            )
+        logger.info("All sessions stopped")
 
     def get_stats(self) -> dict:
         """Get session statistics."""

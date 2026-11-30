@@ -20,14 +20,28 @@ _USAGE_REJECTION_WORDS = (
 )
 
 
-def request_stream_usage(body: dict[str, Any]) -> None:
-    """Ask an OpenAI-compatible streaming endpoint for its final usage chunk."""
-    stream_options = body.get("stream_options")
+def _force_include_usage(container: dict[str, Any]) -> None:
+    stream_options = container.get("stream_options")
     if stream_options is None:
-        body["stream_options"] = {"include_usage": True}
+        container["stream_options"] = {"include_usage": True}
         return
     if isinstance(stream_options, dict):
         stream_options["include_usage"] = True
+
+
+def request_stream_usage(body: dict[str, Any]) -> None:
+    """Ask an OpenAI-compatible streaming endpoint for its final usage chunk.
+
+    ``extra_body.stream_options`` replaces the top-level value on the wire, so
+    a usage request that lives only on the body is dropped. When that nested
+    object exists, the flag is set there too.
+    """
+    _force_include_usage(body)
+    extra_body = body.get("extra_body")
+    if isinstance(extra_body, dict) and isinstance(
+        extra_body.get("stream_options"), dict
+    ):
+        _force_include_usage(extra_body)
 
 
 def clone_without_stream_usage(body: dict[str, Any]) -> dict[str, Any] | None:

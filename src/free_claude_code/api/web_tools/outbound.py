@@ -6,7 +6,7 @@ import socket
 import weakref
 from collections.abc import AsyncIterator
 from email.message import Message
-from urllib.parse import urljoin, urlparse, urlunparse
+from urllib.parse import urlencode, urljoin, urlparse, urlunparse
 
 import httpx
 from loguru import logger
@@ -184,13 +184,19 @@ _FETCH_CLIENTS: weakref.WeakKeyDictionary[
 ] = weakref.WeakKeyDictionary()
 
 
+_SEARCH_EGRESS = WebFetchEgressPolicy(
+    allow_private_network_targets=False,
+    allowed_schemes=frozenset({"https"}),
+)
+
+
 def _get_pooled_search_client() -> httpx.AsyncClient:
     loop = asyncio.get_running_loop()
     client = _SEARCH_CLIENTS.get(loop)
     if client is None or client.is_closed:
         client = _REAL_ASYNC_CLIENT(
             timeout=_REQUEST_TIMEOUT_S,
-            follow_redirects=True,
+            follow_redirects=False,
             trust_env=False,
             headers=_WEB_TOOL_HTTP_HEADERS,
             limits=httpx.Limits(
@@ -230,39 +236,78 @@ async def aclose_web_tool_clients() -> None:
             await client.aclose()
 
 
-async def _run_web_search(query: str) -> list[dict[str, str]]:
-    if httpx.AsyncClient is _REAL_ASYNC_CLIENT:
-        client = _get_pooled_search_client()
-        async with client.stream(
-            "GET",
-            "https://lite.duckduckgo.com/lite/",
-            params={"q": query},
-        ) as response:
-            response.raise_for_status()
-            body_bytes = await _read_response_body_capped(
-                response, constants._MAX_WEB_FETCH_RESPONSE_BYTES
-            )
-    else:
-        async with (
-            httpx.AsyncClient(
-                timeout=_REQUEST_TIMEOUT_S,
-                follow_redirects=True,
-                headers=_WEB_TOOL_HTTP_HEADERS,
-            ) as client,
-            client.stream(
-                "GET",
-                "https://lite.duckduckgo.com/lite/",
-                params={"q": query},
-            ) as response,
-        ):
-            response.raise_for_status()
-            body_bytes = await _read_response_body_capped(
-                response, constants._MAX_WEB_FETCH_RESPONSE_BYTES
-            )
-    text = body_bytes.decode("utf-8", errors="replace")
+def _parse_search_results(text: str) -> list[dict[str, str]]:
     parser = SearchResultParser()
     parser.feed(text)
     return parser.results[:_MAX_SEARCH_RESULTS]
+
+
+async def _read_search_page(client: httpx.AsyncClient, query: str) -> bytes:
+    """GET DuckDuckGo lite, checking every redirect the same way web_fetch does."""
+    current_url = "https://lite.duckduckgo.com/lite/?" + urlencode({"q": query})
+    redirect_hops = 0
+    while True:
+        addr_infos = await asyncio.to_thread(
+            get_validated_stream_addrinfos_for_egress, current_url, _SEARCH_EGRESS
+        )
+        targets = _pinned_fetch_targets(current_url, addr_infos)
+        redirect_target: str | None = None
+        last_connect_error: Exception | None = None
+        body_bytes = b""
+        for pinned_url, headers, extensions in targets:
+            try:
+                async with client.stream(
+                    "GET",
+                    pinned_url,
+                    headers=headers,
+                    extensions=extensions or None,
+                ) as response:
+                    if response.status_code in _WEB_FETCH_REDIRECT_STATUSES:
+                        await _drain_response_body_capped(
+                            response, _REDIRECT_RESPONSE_BODY_CAP_BYTES
+                        )
+                        if redirect_hops >= constants._MAX_WEB_FETCH_REDIRECTS:
+                            raise WebFetchEgressViolation(
+                                "web_search exceeded maximum redirects "
+                                f"({constants._MAX_WEB_FETCH_REDIRECTS})"
+                            )
+                        location = response.headers.get("location")
+                        if not location or not location.strip():
+                            raise WebFetchEgressViolation(
+                                "web_search redirect response missing Location header"
+                            )
+                        redirect_target = urljoin(current_url, location.strip())
+                        break
+                    response.raise_for_status()
+                    body_bytes = await _read_response_body_capped(
+                        response, constants._MAX_WEB_FETCH_RESPONSE_BYTES
+                    )
+                    break
+            except (httpx.ConnectError, httpx.ConnectTimeout, OSError) as exc:
+                last_connect_error = exc
+                continue
+        else:
+            assert last_connect_error is not None
+            raise last_connect_error
+        if redirect_target is None:
+            return body_bytes
+        current_url = redirect_target
+        redirect_hops += 1
+
+
+async def _run_web_search(query: str) -> list[dict[str, str]]:
+    if httpx.AsyncClient is _REAL_ASYNC_CLIENT:
+        body_bytes = await _read_search_page(_get_pooled_search_client(), query)
+    else:
+        async with httpx.AsyncClient(
+            timeout=_REQUEST_TIMEOUT_S,
+            follow_redirects=False,
+            trust_env=False,
+            headers=_WEB_TOOL_HTTP_HEADERS,
+        ) as client:
+            body_bytes = await _read_search_page(client, query)
+    text = body_bytes.decode("utf-8", errors="replace")
+    return await asyncio.to_thread(_parse_search_results, text)
 
 
 def _text_encoding(charset: str | None) -> str:
@@ -360,10 +405,17 @@ async def _run_web_fetch(url: str, egress: WebFetchEgressPolicy) -> dict[str, st
             title = final_url
             data = text
             if "html" in content_type.lower():
-                parser = HTMLTextParser()
-                parser.feed(text)
-                title = parser.title or final_url
-                data = "\n".join(parser.text_parts)
+
+                def _parse_fetch_html(page: str) -> tuple[str, str]:
+                    parser = HTMLTextParser()
+                    parser.feed(page)
+                    return parser.title, "\n".join(parser.text_parts)
+
+                parsed_title, parsed_text = await asyncio.to_thread(
+                    _parse_fetch_html, text
+                )
+                title = parsed_title or final_url
+                data = parsed_text
             return {
                 "url": final_url,
                 "title": title,

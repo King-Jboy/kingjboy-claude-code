@@ -1263,10 +1263,7 @@ class _OpenAIChatStreamRunner:
             tool.name for tool in (request.tools or ()) if tool.name
         )
         self._message_id = f"msg_{uuid.uuid4()}"
-        self._tool_calls = OpenAIToolCallAssembler(
-            reserved_tool_ids=_reserved_anthropic_tool_ids(request),
-            record_extra_content=provider._record_tool_call_extra_content,
-        )
+        self._tool_calls = self._new_tool_calls()
         # Filled in by run() for the timing line.
         self._retry_session: ProviderRetrySession | None = None
         self._downstream_model: object = None
@@ -1688,6 +1685,7 @@ class _OpenAIChatStreamRunner:
                     tool_argument_aliases = {}
                     tool_argument_alias_buffers = {}
                     tool_name_buffers = {}
+                    self._tool_calls = self._new_tool_calls()
                     continue
                 if attempt is not None:
                     if attempt.accepted:
@@ -1763,6 +1761,7 @@ class _OpenAIChatStreamRunner:
                     tool_argument_aliases = {}
                     tool_argument_alias_buffers = {}
                     tool_name_buffers = {}
+                    self._tool_calls = self._new_tool_calls()
                     continue
 
                 if decision.action == RecoveryFailureAction.MIDSTREAM_RECOVERY:
@@ -1785,6 +1784,7 @@ class _OpenAIChatStreamRunner:
                             tool_argument_alias_buffers=tool_argument_alias_buffers,
                             output_reasoning=output_reasoning,
                             retry_session=retry_session,
+                            usage_info=usage_info,
                         ),
                         name="fcc-provider-midstream-recovery",
                     )
@@ -2169,6 +2169,42 @@ class _OpenAIChatStreamRunner:
             raise last_error
         return _CollectedRecoveryOutput(text="", thinking="", tool_calls=())
 
+    def _new_tool_calls(self) -> OpenAIToolCallAssembler:
+        """Return an assembler with no identities from an earlier attempt."""
+        return OpenAIToolCallAssembler(
+            reserved_tool_ids=_reserved_anthropic_tool_ids(self._request),
+            record_extra_content=self._provider._record_tool_call_extra_content,
+        )
+
+    def _recovered_message_delta(
+        self,
+        ledger: AnthropicStreamLedger,
+        usage_info: object,
+        fallback_stop: str,
+    ) -> str:
+        """Finish a recovered stream with upstream usage when a chunk already had it."""
+        if usage_info is None:
+            return ledger.message_delta(
+                ledger.final_stop_reason(fallback_stop),
+                ledger.estimate_output_tokens(),
+            )
+        completion = usage_int(usage_info, "completion_tokens")
+        output_tokens = (
+            completion
+            if isinstance(completion, int)
+            else ledger.estimate_output_tokens()
+        )
+        provider_input = usage_int(usage_info, "prompt_tokens")
+        input_tokens = (
+            provider_input if provider_input is not None else self._input_tokens
+        )
+        return ledger.message_delta(
+            ledger.final_stop_reason(fallback_stop),
+            output_tokens,
+            input_tokens=input_tokens,
+            usage_fields=self._provider._anthropic_usage_fields(usage_info),
+        )
+
     async def _recovery_events(
         self,
         *,
@@ -2178,6 +2214,7 @@ class _OpenAIChatStreamRunner:
         tool_argument_alias_buffers: dict[int, str],
         output_reasoning: bool,
         retry_session: ProviderRetrySession,
+        usage_info: object = None,
     ) -> list[str] | None:
         """Build terminal recovery events when the interrupted stream permits it."""
         if not is_retryable_stream_error(error):
@@ -2197,12 +2234,7 @@ class _OpenAIChatStreamRunner:
                 repair_events = []
             events = list(repair_events)
             events.extend(ledger.close_all_blocks())
-            events.append(
-                ledger.message_delta(
-                    ledger.final_stop_reason("end_turn"),
-                    ledger.estimate_output_tokens(),
-                )
-            )
+            events.append(self._recovered_message_delta(ledger, usage_info, "end_turn"))
             events.append(ledger.message_stop())
             trace_event(
                 stage="provider",
@@ -2261,11 +2293,7 @@ class _OpenAIChatStreamRunner:
         if not events:
             return None
         events.extend(ledger.close_all_blocks())
-        events.append(
-            ledger.message_delta(
-                ledger.final_stop_reason("end_turn"), ledger.estimate_output_tokens()
-            )
-        )
+        events.append(self._recovered_message_delta(ledger, usage_info, "end_turn"))
         events.append(ledger.message_stop())
         trace_event(
             stage="provider",

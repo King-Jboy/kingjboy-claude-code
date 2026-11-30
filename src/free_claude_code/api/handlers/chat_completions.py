@@ -56,6 +56,7 @@ class ChatCompletionsHandler:
         model_router: ModelRouter | None = None,
         provider_executor: ProviderExecutor | None = None,
         generation_id: int | None = None,
+        token_counter: object | None = None,
     ) -> None:
         self._settings = settings
         self._provider_resolver = provider_resolver
@@ -64,6 +65,7 @@ class ChatCompletionsHandler:
         self._provider_executor = provider_executor or ProviderExecutor(
             provider_resolver,
             progress_timeout_seconds=settings.provider_progress_timeout,
+            token_counter=token_counter if callable(token_counter) else None,
             generation_id=generation_id,
             log_raw_payloads=settings.log_raw_api_payloads,
         )
@@ -190,7 +192,7 @@ class ChatCompletionsHandler:
                 context="CREATE_CHAT_COMPLETION_ERROR",
                 request_id=request_id,
             )
-            return FastJSONResponse(
+            return terminal_execution_error_response(
                 status_code=http_status_for_unexpected_api_exception(exc),
                 content=openai_error_payload(
                     message=safe_exception_message(exc),

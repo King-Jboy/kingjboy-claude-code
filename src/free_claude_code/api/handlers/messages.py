@@ -220,6 +220,8 @@ class MessagesHandler:
                         context="CREATE_MESSAGE_NON_STREAM_ERROR",
                     )
                 except Exception as exc:
+                    if isinstance(exc, ApplicationError):
+                        raise
                     return self._unexpected_execution_error_response(
                         exc,
                         request_id=request_id,

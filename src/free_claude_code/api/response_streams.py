@@ -15,6 +15,7 @@ from starlette.background import BackgroundTask
 from starlette.responses import ContentStream
 from starlette.types import Receive, Scope, Send
 
+from free_claude_code.application.errors import ApplicationError
 from free_claude_code.core.anthropic import anthropic_error_type_for_failure
 from free_claude_code.core.anthropic.streaming import (
     ANTHROPIC_SSE_RESPONSE_HEADERS,
@@ -265,6 +266,10 @@ async def _first_chunk_streaming_response(
         return pre_start_error_response(exc)
     except Exception as exc:
         await _close_pre_start_body(body, preserved_error=exc)
+        # Invalid requests are ordinary protocol errors. They must not become
+        # a terminal 500 that tells the client not to retry.
+        if isinstance(exc, ApplicationError):
+            raise
         return pre_start_error_response(exc)
 
     return ManagedStreamingResponse(

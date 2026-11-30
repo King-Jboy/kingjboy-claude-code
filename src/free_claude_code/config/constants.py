@@ -1,7 +1,8 @@
 """Shared defaults used by config models and provider adapters."""
 
-# HTTP client connect timeout (seconds). Keep aligned with README.md and .env.example.
-HTTP_CONNECT_TIMEOUT_DEFAULT = 30.0
+# HTTP client connect timeout (seconds). Keep aligned with .env.example.
+# A dead connect holds a concurrency slot until this expires.
+HTTP_CONNECT_TIMEOUT_DEFAULT = 5.0
 
 # Anthropic Messages API default when the client omits max_tokens.
 ANTHROPIC_DEFAULT_MAX_OUTPUT_TOKENS = 81920

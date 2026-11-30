@@ -154,6 +154,20 @@ class MessagingTurnIntake:
                 ),
                 parse_mode=self._get_parse_mode(),
             )
+        elif (
+            status_msg_id
+            and decision.claim is not None
+            and reply_target is not None
+            and reply_target.queue_position is not None
+        ):
+            # The status was sent as Queued before admit. The active turn
+            # finished during that send, so this node started immediately.
+            await self.outbound.queue_edit_message(
+                incoming.chat_id,
+                status_msg_id,
+                self._format_status("🔄", "Processing...", None),
+                parse_mode=self._get_parse_mode(),
+            )
 
     async def _discard_rejected_messages(
         self,

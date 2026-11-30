@@ -601,7 +601,7 @@ async def iter_openai_chat_sse_from_anthropic(
                 if isinstance(usage, dict):
                     if usage.get("output_tokens") is not None:
                         output_tokens = int(usage["output_tokens"])
-                    if input_tokens == 0 and (
+                    if (
                         usage.get("input_tokens") is not None
                         or usage.get("cache_read_input_tokens") is not None
                         or usage.get("cache_creation_input_tokens") is not None

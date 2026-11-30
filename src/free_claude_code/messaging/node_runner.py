@@ -224,8 +224,13 @@ class MessagingNodeRunner:
             except RuntimeError as e:
                 error_message = safe_exception_message(e)
                 transcript.apply({"type": "error", "message": error_message})
+                status_label = (
+                    "Session limit reached"
+                    if "session limit" in error_message.lower()
+                    else error_message
+                )
                 terminal_status = (
-                    self._format_status("⏳", "Session limit reached", None)
+                    self._format_status("⏳", status_label, None)
                     if self._show_terminal_status
                     else None
                 )

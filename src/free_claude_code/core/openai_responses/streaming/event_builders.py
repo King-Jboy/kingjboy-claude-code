@@ -1,10 +1,17 @@
 """OpenAI Responses SSE event builders."""
 
+from functools import lru_cache
 from typing import Any
 
 from free_claude_code.core.json_utils import fast_json_dumps
 
 from ..events import format_response_sse_event
+
+
+@lru_cache(maxsize=512)
+def _json_string(value: str) -> str:
+    """Cache the JSON form of ids that repeat on every token."""
+    return fast_json_dumps(value)
 
 
 def response_created(response: dict[str, Any], *, sequence_number: int = 0) -> str:
@@ -100,7 +107,7 @@ def output_text_delta(
 ) -> str:
     return (
         f'event: response.output_text.delta\ndata: {{"type":"response.output_text.delta",'
-        f'"sequence_number":{sequence_number},"item_id":{fast_json_dumps(item_id)},'
+        f'"sequence_number":{sequence_number},"item_id":{_json_string(item_id)},'
         f'"output_index":{output_index},"content_index":0,"delta":{fast_json_dumps(text)}}}\n\n'
     )
 
@@ -142,7 +149,7 @@ def reasoning_text_delta(
 ) -> str:
     return (
         f'event: response.reasoning_text.delta\ndata: {{"type":"response.reasoning_text.delta",'
-        f'"sequence_number":{sequence_number},"item_id":{fast_json_dumps(item_id)},'
+        f'"sequence_number":{sequence_number},"item_id":{_json_string(item_id)},'
         f'"output_index":{output_index},"content_index":0,"delta":{fast_json_dumps(text)}}}\n\n'
     )
 
@@ -168,7 +175,7 @@ def function_call_arguments_delta(
 ) -> str:
     return (
         f'event: response.function_call_arguments.delta\ndata: {{"type":"response.function_call_arguments.delta",'
-        f'"sequence_number":{sequence_number},"item_id":{fast_json_dumps(item_id)},'
+        f'"sequence_number":{sequence_number},"item_id":{_json_string(item_id)},'
         f'"output_index":{output_index},"delta":{fast_json_dumps(arguments)}}}\n\n'
     )
 
@@ -193,7 +200,7 @@ def custom_tool_call_input_delta(
 ) -> str:
     return (
         f'event: response.custom_tool_call_input.delta\ndata: {{"type":"response.custom_tool_call_input.delta",'
-        f'"sequence_number":{sequence_number},"item_id":{fast_json_dumps(item_id)},'
+        f'"sequence_number":{sequence_number},"item_id":{_json_string(item_id)},'
         f'"output_index":{output_index},"delta":{fast_json_dumps(input_text)}}}\n\n'
     )
 

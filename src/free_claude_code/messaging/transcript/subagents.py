@@ -101,8 +101,11 @@ def task_heading_from_input(input_value: Any) -> str:
 def _ids_roughly_match(stack_id: str, result_id: str) -> bool:
     if not stack_id or not result_id:
         return False
-    return (
-        stack_id == result_id
-        or stack_id.startswith(result_id)
-        or result_id.startswith(stack_id)
-    )
+    if stack_id == result_id:
+        return True
+    # A result id may append a suffix (`task_1` / `task_1_result`).
+    # A shorter result id must not match a longer tool id (`toolu_01` / `toolu_01ABC`).
+    if not result_id.startswith(stack_id):
+        return False
+    rest = result_id[len(stack_id) :]
+    return not rest[:1].isalnum()

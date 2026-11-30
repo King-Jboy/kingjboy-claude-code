@@ -178,6 +178,8 @@ def try_filepath_mock(
     )
     if not is_fp:
         return None
+    if "`" in cmd or "$(" in cmd or has_unquoted_shell_operator(cmd):
+        return None
 
     filepaths = extract_filepaths_from_command(cmd, output)
     logger.info("Optimization: Mocked filepath extraction")

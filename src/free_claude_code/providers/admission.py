@@ -395,23 +395,29 @@ class ProviderAdmissionController:
         while True:
             permit = await self._wait_for_gate(session)
             slot_acquired = False
+            rate_stamp: float | None = None
             try:
-                admitted = await self._proactive_limiter.acquire_if(
+                rate_stamp = await self._proactive_limiter.acquire_token(
                     lambda permit=permit: self._permit_is_current(session, permit)
                 )
-                if not admitted:
+                if rate_stamp is None:
                     await self._abandon_probe_permit(session, permit)
                     continue
                 await self._concurrency_bulkhead.acquire()
                 slot_acquired = True
                 if not self._permit_is_current(session, permit):
+                    self._proactive_limiter.discard(rate_stamp)
+                    rate_stamp = None
                     self._concurrency_bulkhead.release()
                     slot_acquired = False
                     await self._abandon_probe_permit(session, permit)
                     continue
+                rate_stamp = None
                 session._claim_attempt()
                 return ProviderAttempt(self, session, permit)
             except BaseException:
+                if rate_stamp is not None:
+                    self._proactive_limiter.discard(rate_stamp)
                 if slot_acquired:
                     self._concurrency_bulkhead.release()
                 if permit.probe:

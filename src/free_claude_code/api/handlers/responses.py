@@ -13,7 +13,6 @@ from free_claude_code.api.request_errors import (
 )
 from free_claude_code.api.request_ids import new_request_id
 from free_claude_code.api.response_streams import (
-    FastJSONResponse,
     openai_responses_sse_streaming_response,
     terminal_execution_error_response,
     trace_terminal_execution_error,
@@ -49,6 +48,7 @@ class ResponsesHandler:
         responses_store: ResponsesStore | None = None,
         provider_executor: ProviderExecutor | None = None,
         generation_id: int | None = None,
+        token_counter: object | None = None,
     ) -> None:
         self._settings = settings
         self._model_router = model_router or ModelRouter(settings)
@@ -57,6 +57,7 @@ class ResponsesHandler:
         self._provider_executor = provider_executor or ProviderExecutor(
             provider_resolver,
             progress_timeout_seconds=settings.provider_progress_timeout,
+            token_counter=token_counter if callable(token_counter) else None,
             generation_id=generation_id,
             log_raw_payloads=settings.log_raw_api_payloads,
         )
@@ -140,7 +141,7 @@ class ResponsesHandler:
                 context="CREATE_RESPONSE_ERROR",
                 request_id=request_id,
             )
-            return FastJSONResponse(
+            return terminal_execution_error_response(
                 status_code=http_status_for_unexpected_api_exception(exc),
                 content=self._responses_adapter.error_payload(
                     message=safe_exception_message(exc),

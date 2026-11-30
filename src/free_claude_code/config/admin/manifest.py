@@ -345,7 +345,7 @@ _NON_PROVIDER_FIELDS: tuple[ConfigFieldSpec, ...] = (
         "runtime",
         "number",
         settings_attr="http_connect_timeout",
-        default="30",
+        default="5",
     ),
     ConfigFieldSpec(
         "HOST",

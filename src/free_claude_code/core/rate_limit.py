@@ -50,7 +50,7 @@ class StrictSlidingWindowLimiter:
         self._capacity_waiters: list[_CapacityWaiter] = []
 
     async def acquire(self) -> None:
-        await self._acquire(None)
+        await self._acquire(None, None)
 
     async def acquire_if(self, allowed: Callable[[], bool]) -> bool:
         """Record an acquisition only if ``allowed`` still holds at admission.
@@ -58,7 +58,22 @@ class StrictSlidingWindowLimiter:
         Capacity is awaited first. The synchronous condition and timestamp write
         then run without yielding, so a rejected admission consumes no quota.
         """
-        return await self._acquire(allowed)
+        return await self._acquire(allowed, None)
+
+    async def acquire_token(self, allowed: Callable[[], bool]) -> float | None:
+        """Like ``acquire_if``, returning the recorded timestamp so it can be discarded."""
+        recorded: list[float] = []
+        admitted = await self._acquire(allowed, recorded)
+        if not admitted or not recorded:
+            return None
+        return recorded[0]
+
+    def discard(self, stamp: float) -> None:
+        """Remove one recorded timestamp, including after a later acquisition."""
+        try:
+            self._times.remove(stamp)
+        except ValueError:
+            return
 
     # ``headroom`` and ``next_available_in`` are synchronous reads used to rank
     # limiters against each other. They never await, so their eviction pass
@@ -141,7 +156,11 @@ class StrictSlidingWindowLimiter:
         while self._times and self._times[0] <= cutoff:
             self._times.popleft()
 
-    async def _acquire(self, allowed: Callable[[], bool] | None) -> bool:
+    async def _acquire(
+        self,
+        allowed: Callable[[], bool] | None,
+        recorded: list[float] | None,
+    ) -> bool:
         while True:
             wait_time = 0.0
             waiter: _CapacityWaiter | None = None
@@ -153,7 +172,10 @@ class StrictSlidingWindowLimiter:
                     if len(self._times) < limit:
                         if allowed is not None and not allowed():
                             return False
-                        self._times.append(time.monotonic())
+                        stamp = time.monotonic()
+                        self._times.append(stamp)
+                        if recorded is not None:
+                            recorded.append(stamp)
                         return True
 
                     unlock_index = len(self._times) - limit

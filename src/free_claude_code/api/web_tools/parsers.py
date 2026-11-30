@@ -57,22 +57,30 @@ class HTMLTextParser(HTMLParser):
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         if tag in {"script", "style", "noscript"}:
             self._skip_depth += 1
-        elif tag == "title":
+            return
+        if self._skip_depth:
+            return
+        if tag == "title":
             self._in_title = True
 
     def handle_endtag(self, tag: str) -> None:
         if tag in {"script", "style", "noscript"} and self._skip_depth:
             self._skip_depth -= 1
-        elif tag == "title":
+            return
+        if self._skip_depth:
+            return
+        if tag == "title":
             self._in_title = False
 
     def handle_data(self, data: str) -> None:
+        if self._skip_depth:
+            return
         text = " ".join(data.split())
         if not text:
             return
         if self._in_title:
             self.title = f"{self.title} {text}".strip()
-        elif not self._skip_depth:
+        else:
             self.text_parts.append(text)
 
 

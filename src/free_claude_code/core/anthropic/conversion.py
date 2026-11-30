@@ -669,7 +669,12 @@ class AnthropicToOpenAIConverter:
                 "role": "assistant",
                 "content": "",
             }
-            if reasoning_content is not None:
+            if (
+                reasoning_replay == ReasoningReplayMode.THINK_TAGS
+                and reasoning_content
+            ):
+                pre_msg["content"] = _think_tag_content(reasoning_content)
+            elif reasoning_content is not None:
                 _set_replayed_reasoning(pre_msg, reasoning_content, reasoning_replay)
         else:
             pre_msg = AnthropicToOpenAIConverter._convert_assistant_message(
@@ -700,12 +705,14 @@ class AnthropicToOpenAIConverter:
         content_parts: list[str] = []
         thinking_parts: list[str] = []
         thinking_seen = False
+        saw_thinking_block = False
         tool_calls: list[dict[str, Any]] = []
         for block in content:
             block_type = get_block_type(block)
             if block_type == "text":
                 content_parts.append(get_block_attr(block, "text", ""))
             elif block_type == "thinking":
+                saw_thinking_block = True
                 if reasoning_replay == ReasoningReplayMode.DISABLED:
                     continue
                 thinking = get_block_attr(block, "thinking", "")
@@ -724,6 +731,13 @@ class AnthropicToOpenAIConverter:
                 content_parts.append(DOCUMENT_OMITTED_NOTICE)
             else:
                 _assert_no_forbidden_assistant_block(block)
+
+        if (
+            reasoning_replay == ReasoningReplayMode.THINK_TAGS
+            and reasoning_content
+            and not saw_thinking_block
+        ):
+            content_parts.insert(0, _think_tag_content(reasoning_content))
 
         content_str = "\n\n".join(content_parts)
         if not content_str and not tool_calls:

@@ -87,6 +87,7 @@ async def _create_messages_response(
             lease.settings,
             provider_resolver=_provider_resolver(lease),
             generation_id=lease.generation_id,
+            token_counter=get_token_count,
         )
         response = await handler.create(request_data, request_id=request_id)
     except ApplicationError as exc:
@@ -119,6 +120,7 @@ async def _create_responses_response(
             provider_resolver=_provider_resolver(lease),
             generation_id=lease.generation_id,
             responses_store=services.responses_store,
+            token_counter=get_token_count,
         )
         response = await handler.create(request_data, request_id=request_id)
     except ApplicationError as exc:
@@ -150,6 +152,7 @@ async def _create_chat_completions_response(
             lease.settings,
             provider_resolver=_provider_resolver(lease),
             generation_id=lease.generation_id,
+            token_counter=get_token_count,
         )
         response = await handler.create(request_data, request_id=request_id)
     except ApplicationError as exc:

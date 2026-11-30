@@ -203,11 +203,15 @@ def _append_input_item(
             )
         _append_pending_reasoning_before_tool_output(messages, pending_reasoning)
         raw_output = item.get("output", "")
-        content = (
-            raw_output
-            if isinstance(raw_output, (str, list))
-            else json.dumps(raw_output)
-        )
+        if isinstance(raw_output, str):
+            content: str | list[dict[str, Any]] = raw_output
+        elif isinstance(raw_output, list):
+            try:
+                content = _convert_message_content(raw_output)
+            except ResponsesConversionError:
+                content = json.dumps(raw_output)
+        else:
+            content = json.dumps(raw_output)
         _append_tool_result_message(
             messages,
             {

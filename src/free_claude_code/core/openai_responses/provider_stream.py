@@ -144,7 +144,10 @@ class ResponsesProviderStream:
                 if decoded_name and not state.name:
                     state.name = decoded_name
             if state.name and state.pending_deltas:
-                events = [] if state.started else self._close_text()
+                events = []
+                if not state.started:
+                    events.extend(self._close_reasoning_blocks())
+                    events.extend(self._close_text())
                 events.extend(self._ensure_tool_started(state))
                 events.extend(self._flush_pending_tool_deltas(state))
                 return events
@@ -224,22 +227,28 @@ class ResponsesProviderStream:
             [self.ledger.stop_text_block()] if self.ledger.blocks.text_started else []
         )
 
+    def _close_reasoning_blocks(self) -> list[str]:
+        """Stop every open reasoning block before a later content block starts."""
+        events: list[str] = []
+        if self.ledger.blocks.thinking_started:
+            thinking_index = self.ledger.blocks.thinking_index
+            events.append(self.ledger.stop_thinking_block())
+            for state in self._reasoning.values():
+                if state.block_index == thinking_index:
+                    state.stopped = True
+        for state in self._reasoning.values():
+            if state.block_index is not None and not state.stopped:
+                events.append(self.ledger.content_block_stop(state.block_index))
+                state.stopped = True
+        return events
+
     def _text_delta(self, data: dict[str, Any]) -> list[str]:
         delta = data.get("delta")
         if not isinstance(delta, str) or not delta:
             return []
         events: list[str] = []
         if not self.ledger.blocks.text_started:
-            if self.ledger.blocks.thinking_started:
-                thinking_index = self.ledger.blocks.thinking_index
-                events.append(self.ledger.stop_thinking_block())
-                for state in self._reasoning.values():
-                    if state.block_index == thinking_index:
-                        state.stopped = True
-            for state in self._reasoning.values():
-                if state.block_index is not None and not state.stopped:
-                    events.append(self.ledger.content_block_stop(state.block_index))
-                    state.stopped = True
+            events.extend(self._close_reasoning_blocks())
             events.append(self.ledger.start_text_block())
         events.append(self.ledger.emit_text_delta(delta))
         self.generated_output = True
@@ -263,7 +272,10 @@ class ResponsesProviderStream:
                 state.pending_deltas.append(delta)
                 state.received_delta = True
             return []
-        events = [] if state.started else self._close_text()
+        events: list[str] = []
+        if not state.started:
+            events.extend(self._close_reasoning_blocks())
+            events.extend(self._close_text())
         events.extend(self._ensure_tool_started(state))
         events.extend(self._flush_pending_tool_deltas(state))
         if delta:
@@ -307,7 +319,10 @@ class ResponsesProviderStream:
                     state.call_id = call_id
                 if not state.name:
                     state.name = self._tool_names.decode(_string(item.get("name")))
-            events = [] if state.started else self._close_text()
+            events = []
+            if not state.started:
+                events.extend(self._close_reasoning_blocks())
+                events.extend(self._close_text())
             events.extend(self._ensure_tool_started(state))
             events.extend(self._flush_pending_tool_deltas(state))
             arguments = item.get("arguments")
@@ -336,7 +351,7 @@ class ResponsesProviderStream:
                 )
             ):
                 events.extend(self._ensure_reasoning_started(state, completed=True))
-            if state.block_index is not None:
+            if state.block_index is not None and not state.stopped:
                 events.append(
                     self.ledger.content_block_delta(
                         state.block_index,
@@ -346,6 +361,8 @@ class ResponsesProviderStream:
                 )
                 events.append(self.ledger.content_block_stop(state.block_index))
                 state.stopped = True
+                return events
+            if state.stopped:
                 return events
             if isinstance(encrypted, str) and encrypted:
                 events.extend(self._close_text())
@@ -361,7 +378,36 @@ class ResponsesProviderStream:
                 return events
             state.stopped = True
             return events
+        if item_type == "message":
+            return self._unsent_message_text(item)
         return []
+
+    def _unsent_message_text(self, item: dict[str, Any]) -> list[str]:
+        """Emit assistant text that arrived only on the completed message item."""
+        content = item.get("content")
+        parts: list[str] = []
+        if isinstance(content, list):
+            for part in content:
+                if not isinstance(part, dict):
+                    continue
+                if part.get("type") not in {"output_text", "text"}:
+                    continue
+                text = part.get("text")
+                if isinstance(text, str) and text:
+                    parts.append(text)
+        full = "".join(parts)
+        if not full:
+            return []
+        already = self.ledger.accumulated_text
+        if full.startswith(already):
+            remaining = full[len(already) :]
+        elif already.endswith(full):
+            return []
+        else:
+            remaining = full
+        if not remaining:
+            return []
+        return self._text_delta({"delta": remaining})
 
     def _ensure_tool_started(self, state: _ToolState) -> list[str]:
         if state.started:
@@ -411,10 +457,12 @@ class ResponsesProviderStream:
             cache_read_tokens=cached_tokens,
             cache_creation_tokens=cache_write_tokens,
         )
-        stop_reason = "max_tokens" if incomplete else "end_turn"
+        stop_reason = (
+            "max_tokens" if incomplete else self.ledger.final_stop_reason("end_turn")
+        )
         events.append(
             self.ledger.message_delta(
-                self.ledger.final_stop_reason(stop_reason),
+                stop_reason,
                 output_tokens
                 if output_tokens is not None
                 else self.ledger.estimate_output_tokens(),

@@ -72,17 +72,42 @@ def parse_output_token_cap(error: Exception) -> int | None:
     return None
 
 
+def _clamp_fields(container: dict[str, Any], cap: int) -> bool:
+    changed = False
+    for field in _OUTPUT_TOKEN_FIELDS:
+        value = container.get(field)
+        if isinstance(value, int) and not isinstance(value, bool) and value > cap:
+            container[field] = cap
+            changed = True
+    return changed
+
+
 def clamp_output_tokens(body: dict[str, Any], cap: int) -> dict[str, Any] | None:
     """Return a shallow clone with output-token fields clamped to ``cap``.
 
-    Returns ``None`` when nothing needs clamping (no output field exceeds the
-    cap), so callers can avoid a pointless identical retry.
+    ``extra_body`` is merged over the body on the wire, so a cap that only
+    rewrites the top-level field is put back by ``extra_body``. Both copies
+    are clamped. Returns ``None`` when nothing exceeds the cap.
     """
-    clamped: dict[str, Any] | None = None
-    for field in _OUTPUT_TOKEN_FIELDS:
-        value = body.get(field)
-        if isinstance(value, int) and not isinstance(value, bool) and value > cap:
-            if clamped is None:
-                clamped = dict(body)
-            clamped[field] = cap
+    extra = body.get("extra_body")
+    extra_needs_clamp = isinstance(extra, dict) and any(
+        isinstance(extra.get(field), int)
+        and not isinstance(extra.get(field), bool)
+        and extra.get(field) > cap
+        for field in _OUTPUT_TOKEN_FIELDS
+    )
+    body_needs_clamp = any(
+        isinstance(body.get(field), int)
+        and not isinstance(body.get(field), bool)
+        and body.get(field) > cap
+        for field in _OUTPUT_TOKEN_FIELDS
+    )
+    if not body_needs_clamp and not extra_needs_clamp:
+        return None
+    clamped = dict(body)
+    _clamp_fields(clamped, cap)
+    if isinstance(extra, dict) and extra_needs_clamp:
+        cloned_extra = dict(extra)
+        _clamp_fields(cloned_extra, cap)
+        clamped["extra_body"] = cloned_extra
     return clamped

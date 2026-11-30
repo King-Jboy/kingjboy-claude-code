@@ -202,8 +202,8 @@ async def test_executor_uses_structural_provider_port_and_preflights_eagerly() -
         request_id="req_application",
     )
 
-    assert provider.preflight_calls == [(request, ReasoningPolicy.on())]
     assert [chunk async for chunk in stream] == ["event: message_stop\ndata: {}\n\n"]
+    assert provider.preflight_calls == [(request, ReasoningPolicy.on())]
     assert provider.stream_calls == [
         {
             "request": request,
@@ -261,7 +261,8 @@ async def test_stream_construction_failure_remains_deferred_to_iteration() -> No
         await anext(stream)
 
 
-def test_executor_preflight_failure_stays_before_token_count_and_stream() -> None:
+@pytest.mark.asyncio
+async def test_executor_preflight_failure_stays_before_token_count_and_stream() -> None:
     provider = FailingPreflightProvider()
     token_counter = MagicMock(return_value=17)
     executor = ProviderExecutor(
@@ -270,14 +271,15 @@ def test_executor_preflight_failure_stays_before_token_count_and_stream() -> Non
         token_counter=token_counter,
     )
 
+    stream = executor.stream(
+        _routed_request(),
+        wire_api="messages",
+        raw_log_label="FULL_PAYLOAD",
+        raw_log_payload={},
+        request_id="req_application",
+    )
     with pytest.raises(ValueError, match="invalid provider request"):
-        executor.stream(
-            _routed_request(),
-            wire_api="messages",
-            raw_log_label="FULL_PAYLOAD",
-            raw_log_payload={},
-            request_id="req_application",
-        )
+        await anext(stream)
 
     token_counter.assert_not_called()
     assert provider.stream_calls == []

@@ -393,6 +393,17 @@ class OpenAICodexProvider(BaseProvider):
                     authentication_recovered = True
                     if not message_started_committed:
                         recovery.discard()
+                    if not retry_session.can_attempt:
+                        try:
+                            response.raise_for_status()
+                        except httpx.HTTPStatusError as exc:
+                            failure = classify_provider_failure(
+                                exc,
+                                provider_name="OpenAI",
+                                read_timeout_s=self._config.http_read_timeout,
+                                request_id=request_id,
+                            )
+                            raise failure from exc
                     continue
                 if not response.is_success:
                     body_bytes, body_truncated = await _read_bounded_body(response)

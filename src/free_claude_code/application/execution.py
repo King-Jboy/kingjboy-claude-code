@@ -3,6 +3,7 @@
 import asyncio
 import math
 import sys
+import threading
 from collections.abc import AsyncIterator, Callable
 from contextlib import suppress
 from typing import Any, Literal
@@ -31,6 +32,18 @@ TokenCounter = Callable[
     int,
 ]
 WireApi = Literal["messages", "responses", "chat_completions"]
+_PREFLIGHT_LOCK_TYPE = type(threading.Lock())
+
+
+def _run_preflight(provider: Any, request: Any, reasoning: Any) -> None:
+    """Run provider preflight, serialized when the provider has a lock."""
+    provider_dict = getattr(provider, "__dict__", None)
+    lock = provider_dict.get("_preflight_lock") if isinstance(provider_dict, dict) else None
+    if isinstance(lock, _PREFLIGHT_LOCK_TYPE):
+        with lock:
+            provider.preflight_stream(request, reasoning=reasoning)
+        return
+    provider.preflight_stream(request, reasoning=reasoning)
 
 
 class ProviderExecutor:
@@ -87,12 +100,12 @@ class ProviderExecutor:
         raw_log_payload: object,
         request_id: str,
     ) -> AsyncIterator[str]:
-        """Preflight synchronously, then return the traced provider stream."""
+        """Return the traced provider stream.
+
+        Request-body conversion runs on a worker thread when iteration starts,
+        before the upstream call, so it does not stall other streams.
+        """
         provider = self._provider_resolver(routed.resolved.provider_id)
-        provider.preflight_stream(
-            routed.request,
-            reasoning=routed.reasoning,
-        )
 
         gateway_model = routed.resolved.original_model
         route_trace: dict[str, object] = {
@@ -145,6 +158,12 @@ class ProviderExecutor:
             provider_stream: AsyncIterator[str] | None = None
             token_count_task: asyncio.Task[int] | None = None
             try:
+                await asyncio.to_thread(
+                    _run_preflight,
+                    provider,
+                    routed.request,
+                    routed.reasoning,
+                )
                 if self._token_counter is not None:
                     # Always off the loop: an uncached large block (a file read,
                     # a long tool result) costs ~90ms per 100k tokens to encode,

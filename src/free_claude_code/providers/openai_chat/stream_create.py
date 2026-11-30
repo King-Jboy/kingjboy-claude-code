@@ -467,6 +467,15 @@ def _encoded_body(client: Any, body: Mapping[str, Any]) -> bytes | None:
             return None
         # create() merges extra_body over the body, so its keys win.
         payload.update(extra_body)
+    # A usage request on the body must survive an extra_body stream_options
+    # object that would otherwise replace it.
+    source_options = body.get("stream_options")
+    if isinstance(source_options, dict) and source_options.get("include_usage") is True:
+        merged_options = payload.get("stream_options")
+        if isinstance(merged_options, dict) and merged_options.get("include_usage") is not True:
+            merged_options = dict(merged_options)
+            merged_options["include_usage"] = True
+            payload["stream_options"] = merged_options
     try:
         return orjson.dumps(payload)
     except TypeError:

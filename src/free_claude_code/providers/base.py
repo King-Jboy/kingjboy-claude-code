@@ -1,5 +1,6 @@
 """Base provider interface - extend this to implement your own provider."""
 
+import threading
 from abc import ABC, abstractmethod
 from collections.abc import AsyncIterator, Awaitable
 from dataclasses import dataclass
@@ -49,6 +50,9 @@ class BaseProvider(ABC):
 
     def __init__(self, config: ProviderConfig):
         self._config = config
+        # preflight_stream runs on a worker thread. This serializes the
+        # request-body build so two requests cannot share that mutable state.
+        self._preflight_lock = threading.Lock()
 
     @abstractmethod
     def preflight_stream(

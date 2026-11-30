@@ -30,7 +30,7 @@ from .request_ids import (
     get_request_id,
 )
 from .request_lifetime import InferenceRequestLifetimeMiddleware
-from .response_streams import FastJSONResponse
+from .response_streams import TERMINAL_EXECUTION_ERROR_HEADERS, FastJSONResponse
 from .routes import router
 from .validation_log import summarize_request_validation_body
 
@@ -117,7 +117,11 @@ def create_app(services: ApiServices) -> FastAPI:
                     message=message,
                     request_id=request_id,
                 )
-            response = FastJSONResponse(status_code=500, content=content)
+            response = FastJSONResponse(
+                status_code=500,
+                content=content,
+                headers=dict(TERMINAL_EXECUTION_ERROR_HEADERS),
+            )
         attach_admin_no_store(response, path=request.url.path)
         attach_request_id_headers(
             response,
