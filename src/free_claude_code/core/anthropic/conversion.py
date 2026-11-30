@@ -669,10 +669,7 @@ class AnthropicToOpenAIConverter:
                 "role": "assistant",
                 "content": "",
             }
-            if (
-                reasoning_replay == ReasoningReplayMode.THINK_TAGS
-                and reasoning_content
-            ):
+            if reasoning_replay == ReasoningReplayMode.THINK_TAGS and reasoning_content:
                 pre_msg["content"] = _think_tag_content(reasoning_content)
             elif reasoning_content is not None:
                 _set_replayed_reasoning(pre_msg, reasoning_content, reasoning_replay)

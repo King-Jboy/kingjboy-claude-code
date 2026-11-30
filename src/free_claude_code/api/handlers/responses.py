@@ -18,7 +18,7 @@ from free_claude_code.api.response_streams import (
     trace_terminal_execution_error,
 )
 from free_claude_code.application.errors import ApplicationError, InvalidRequestError
-from free_claude_code.application.execution import ProviderExecutor
+from free_claude_code.application.execution import ProviderExecutor, TokenCounter
 from free_claude_code.application.ports import ProviderResolver
 from free_claude_code.application.routing import ModelRouter
 from free_claude_code.config.settings import Settings
@@ -48,7 +48,7 @@ class ResponsesHandler:
         responses_store: ResponsesStore | None = None,
         provider_executor: ProviderExecutor | None = None,
         generation_id: int | None = None,
-        token_counter: object | None = None,
+        token_counter: TokenCounter | None = None,
     ) -> None:
         self._settings = settings
         self._model_router = model_router or ModelRouter(settings)
@@ -57,7 +57,7 @@ class ResponsesHandler:
         self._provider_executor = provider_executor or ProviderExecutor(
             provider_resolver,
             progress_timeout_seconds=settings.provider_progress_timeout,
-            token_counter=token_counter if callable(token_counter) else None,
+            token_counter=token_counter,
             generation_id=generation_id,
             log_raw_payloads=settings.log_raw_api_payloads,
         )

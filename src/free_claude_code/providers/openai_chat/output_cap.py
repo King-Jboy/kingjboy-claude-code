@@ -72,6 +72,14 @@ def parse_output_token_cap(error: Exception) -> int | None:
     return None
 
 
+def _exceeds_cap(container: dict[str, Any], cap: int) -> bool:
+    for field in _OUTPUT_TOKEN_FIELDS:
+        value = container.get(field)
+        if isinstance(value, int) and not isinstance(value, bool) and value > cap:
+            return True
+    return False
+
+
 def _clamp_fields(container: dict[str, Any], cap: int) -> bool:
     changed = False
     for field in _OUTPUT_TOKEN_FIELDS:
@@ -90,18 +98,8 @@ def clamp_output_tokens(body: dict[str, Any], cap: int) -> dict[str, Any] | None
     are clamped. Returns ``None`` when nothing exceeds the cap.
     """
     extra = body.get("extra_body")
-    extra_needs_clamp = isinstance(extra, dict) and any(
-        isinstance(extra.get(field), int)
-        and not isinstance(extra.get(field), bool)
-        and extra.get(field) > cap
-        for field in _OUTPUT_TOKEN_FIELDS
-    )
-    body_needs_clamp = any(
-        isinstance(body.get(field), int)
-        and not isinstance(body.get(field), bool)
-        and body.get(field) > cap
-        for field in _OUTPUT_TOKEN_FIELDS
-    )
+    extra_needs_clamp = isinstance(extra, dict) and _exceeds_cap(extra, cap)
+    body_needs_clamp = _exceeds_cap(body, cap)
     if not body_needs_clamp and not extra_needs_clamp:
         return None
     clamped = dict(body)

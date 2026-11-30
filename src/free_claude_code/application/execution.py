@@ -38,7 +38,11 @@ _PREFLIGHT_LOCK_TYPE = type(threading.Lock())
 def _run_preflight(provider: Any, request: Any, reasoning: Any) -> None:
     """Run provider preflight, serialized when the provider has a lock."""
     provider_dict = getattr(provider, "__dict__", None)
-    lock = provider_dict.get("_preflight_lock") if isinstance(provider_dict, dict) else None
+    lock = (
+        provider_dict.get("_preflight_lock")
+        if isinstance(provider_dict, dict)
+        else None
+    )
     if isinstance(lock, _PREFLIGHT_LOCK_TYPE):
         with lock:
             provider.preflight_stream(request, reasoning=reasoning)

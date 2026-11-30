@@ -209,9 +209,7 @@ class ManagedClaudeSessionManager:
                     failures += 1
 
         if failures:
-            raise RuntimeError(
-                f"Managed Claude session shutdown failures: {failures}."
-            )
+            raise RuntimeError(f"Managed Claude session shutdown failures: {failures}.")
         logger.info("All sessions stopped")
 
     def get_stats(self) -> dict:
