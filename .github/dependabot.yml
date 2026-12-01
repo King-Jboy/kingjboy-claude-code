@@ -13,6 +13,11 @@ updates:
       # nvidia-riva-client supports protobuf 7.
       - dependency-name: "grpcio-tools"
         versions: [">=1.84.0"]
+      # torch is installed only from the pytorch-cu130 index as
+      # 2.x.y+cu130. Dependabot reads PyPI and proposes a plain version
+      # such as 2.15.0, which uv cannot resolve and which fails the
+      # whole update job. Bump torch by locking against that index.
+      - dependency-name: "torch"
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
